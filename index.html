@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BaseDesk — Onchain Desktop on Base</title>
+  <link rel="icon" type="image/jpeg" href="1000114640.jpg" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Ethers.js v6 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 12% 18%, rgba(37, 99, 235, 0.22) 0%, transparent 38%),
+        radial-gradient(circle at 86% 24%, rgba(14, 165, 233, 0.16) 0%, transparent 35%),
+        radial-gradient(circle at 50% 90%, rgba(30, 64, 175, 0.2) 0%, transparent 45%),
+        linear-gradient(180deg, #060b19 0%, #030712 50%, #000000 100%);
+      color: #f8fafc;
+      height: 100vh;
+      width: 100vw;
+    }
+    .grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(59,130,246,0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(59,130,246,0.06) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.22);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .window {
+      position: absolute;
+      min-width: 300px;
+      min-height: 220px;
+      max-width: 96vw;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: box-shadow 0.15s ease;
+    }
+    .window.active {
+      border-color: rgba(59, 130, 246, 0.65);
+      box-shadow: 0 25px 60px -10px rgba(37, 99, 235, 0.28);
+    }
+    .window.maximized {
+      top: 0 !important;
+      left: 0 !important;
+      width: 100vw !important;
+      height: calc(100vh - 48px) !important;
+      border-radius: 0 !important;
+    }
+    .title-bar {
+      height: 36px;
+      background: rgba(30, 41, 59, 0.95);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      cursor: grab;
+      touch-action: none;
+    }
+    .title-bar:active { cursor: grabbing; }
+    .desktop-icon {
+      width: 86px;
+      padding: 8px 4px;
+      border-radius: 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .desktop-icon:hover { background: rgba(59, 130, 246, 0.2); }
+    .desktop-icon:active { background: rgba(59, 130, 246, 0.35); }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .selectable { user-select: text; }
+
+    /* Base Logo Background Animations */
+    @keyframes basePulse {
+      0%, 100% { transform: scale(1); opacity: 0.16; }
+      50% { transform: scale(1.06); opacity: 0.28; }
+    }
+    @keyframes baseGlow {
+      0%, 100% { filter: drop-shadow(0 0 35px rgba(0, 82, 255, 0.45)); }
+      50% { filter: drop-shadow(0 0 75px rgba(0, 82, 255, 0.85)); }
+    }
+    @keyframes slowSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-base-pulse {
+      animation: basePulse 6s ease-in-out infinite;
+    }
+    .animate-base-glow {
+      animation: baseGlow 4.5s ease-in-out infinite;
+    }
+    .animate-slow-spin {
+      animation: slowSpin 38s linear infinite;
+    }
+
+    /* Isometric Cubes & Circuit Background Animations */
+    @keyframes floatCube {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    @keyframes floatCubeSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(8px); }
+    }
+    @keyframes nodePulse {
+      0%, 100% { opacity: 0.35; }
+      50% { opacity: 1; }
+    }
+    .animate-float-cube {
+      animation: floatCube 6s ease-in-out infinite;
+    }
+    .animate-float-cube-slow {
+      animation: floatCubeSlow 8s ease-in-out infinite;
+    }
+    .animate-node-pulse {
+      animation: nodePulse 3.2s ease-in-out infinite;
+    }
+
+    /* Base-Specific Themes */
+    body[data-theme="midnight"] {
+      background:
+        radial-gradient(circle at 20% 15%, rgba(0, 82, 255, 0.35) 0%, transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(0, 30, 120, 0.4) 0%, transparent 50%),
+        linear-gradient(180deg, #020824 0%, #010414 100%);
+    }
+    body[data-theme="light"] {
+      background:
+        radial-gradient(circle at 12% 18%, rgba(0, 82, 255, 0.14) 0%, transparent 42%),
+        radial-gradient(circle at 85% 25%, rgba(56, 189, 248, 0.16) 0%, transparent 40%),
+        linear-gradient(180deg, #eff6ff 0%, #dbeafe 55%, #e2e8f0 100%);
+      color: #0f172a;
+    }
+    body[data-theme="light"] .glass-card {
+      background: rgba(255, 255, 255, 0.35);
+      border-color: rgba(0, 82, 255, 0.2);
+      color: #0f172a;
+    }
+    body[data-theme="light"] .glass-card h1,
+    body[data-theme="light"] .glass-card h2,
+    body[data-theme="light"] .glass-card .text-white { color: #0f172a; }
+    body[data-theme="light"] .glass-card .text-slate-300,
+    body[data-theme="light"] .glass-card .text-slate-400 { color: #334155; }
+    body[data-theme="light"] .desktop-icon div:last-child { color: #0f172a; text-shadow: none; }
+
+    body[data-theme="retro"] {
+      background:
+        radial-gradient(circle at 50% 40%, rgba(0, 82, 255, 0.25) 0%, transparent 55%),
+        linear-gradient(180deg, #000a1f 0%, #000000 100%);
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    body[data-theme="retro"] .grid-bg,
+    body[data-theme="retro"] {
+      background-image:
+        linear-gradient(to right, rgba(0, 82, 255, 0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0, 82, 255, 0.22) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+  </style>
+</head>
+<body class="grid-bg">
+
+  <!-- NOTIFICATION TOAST (Replaces alert()) -->
+  <div id="toast" class="hidden fixed top-4 right-4 z-[10000] max-w-xs bg-slate-900/95 border border-blue-500/50 text-slate-100 text-xs px-4 py-3 rounded-xl shadow-2xl backdrop-blur-md"></div>
+
+  <!-- BOOT SCREEN -->
+  <div id="bootScreen" class="fixed inset-0 z-[9999] bg-black flex flex-col justify-between p-6 mono text-sm text-blue-400">
+    <div>
+      <div class="flex items-center gap-3 mb-5">
+        <!-- BaseDesk Logo -->
+        <img src="1000114640.jpg" alt="BaseDesk Logo" class="w-10 h-10 rounded-xl border border-blue-500/40 shadow-lg object-cover" />
+        <div class="text-white font-bold text-lg tracking-wide">BASEDESK OS v1.1 · CHAIN ID 8453</div>
+      </div>
+      <div id="bootLogs" class="space-y-1"></div>
+    </div>
+    <button onclick="skipBoot()" class="self-start text-xs text-slate-400 hover:text-white border border-slate-700 px-3 py-1.5 rounded-lg transition">
+      Click or press any key to skip →
+    </button>
+  </div>
+
+  <!-- DESKTOP AREA -->
+  <main id="desktop" class="relative w-full h-[calc(100vh-48px)] overflow-y-auto overflow-x-hidden">
+    <!-- Animated Isometric Cubes & Circuit Background (Default Base Dark Theme) -->
+    <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#060b14]">
+      <!-- Subtle Corner Radial Glows -->
+      <div class="absolute -top-24 -left-24 w-[420px] h-[420px] rounded-full bg-blue-600/20 blur-[110px] animate-base-pulse"></div>
+      <div class="absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full bg-sky-500/15 blur-[110px] animate-base-pulse"></div>
+      <div class="absolute -bottom-24 -left-24 w-[420px] h-[420px] rounded-full bg-blue-500/15 blur-[110px] animate-base-pulse"></div>
+      <div class="absolute -bottom-24 -right-24 w-[460px] h-[460px] rounded-full bg-blue-600/20 blur-[120px] animate-base-pulse"></div>
+
+      <!-- Top-Left Isometric Cubes Cluster -->
+      <svg class="absolute top-0 left-0 w-[340px] h-[300px] opacity-80" viewBox="0 0 340 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1">
+          <path d="M0 100 L170 0 M0 150 L220 20 M0 200 L260 50 M40 0 L240 120 M100 0 L280 110"/>
+        </g>
+        <g class="animate-float-cube">
+          <polygon points="80,45 120,22 160,45 120,68" fill="#1e3a8a" fill-opacity="0.35" stroke="#60a5fa" stroke-width="1.2"/>
+          <polygon points="80,45 120,68 120,115 80,92" fill="#0f172a" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.2"/>
+          <polygon points="120,68 160,45 160,92 120,115" fill="#1d4ed8" fill-opacity="0.28" stroke="#60a5fa" stroke-width="1.2"/>
+        </g>
+        <g class="animate-float-cube-slow">
+          <polygon points="28,125 56,109 84,125 56,141" fill="#1e3a8a" fill-opacity="0.3" stroke="#38bdf8" stroke-width="1"/>
+          <polygon points="28,125 56,141 56,174 28,158" fill="#0f172a" fill-opacity="0.5" stroke="#38bdf8" stroke-width="1"/>
+          <polygon points="56,141 84,125 84,158 56,174" fill="#1d4ed8" fill-opacity="0.25" stroke="#60a5fa" stroke-width="1"/>
+        </g>
+        <g class="animate-float-cube" style="animation-delay: 1.5s">
+          <polygon points="180,90 205,76 230,90 205,104" fill="#1e3a8a" fill-opacity="0.3" stroke="#60a5fa" stroke-width="1"/>
+          <polygon points="180,90 205,104 205,134 180,120" fill="#0f172a" fill-opacity="0.5" stroke="#38bdf8" stroke-width="1"/>
+          <polygon points="205,104 230,90 230,120 205,134" fill="#1d4ed8" fill-opacity="0.25" stroke="#60a5fa" stroke-width="1"/>
+        </g>
+        <g class="animate-node-pulse" fill="#7dd3fc">
+          <circle cx="80" cy="45" r="2.2"/>
+          <circle cx="160" cy="92" r="2"/>
+          <circle cx="120" cy="115" r="2.2"/>
+        </g>
+      </svg>
+
+      <!-- Top-Right Isometric Cubes Cluster -->
+      <svg class="absolute top-0 right-0 w-[340px] h-[300px] opacity-80" viewBox="0 0 340 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1">
+          <path d="M340 100 L170 0 M340 150 L120 20 M340 200 L80 50 M300 0 L100 120 M240 0 L60 110"/>
+        </g>
+        <g class="animate-float-cube-slow">
+          <polygon points="210,45 250,22 290,45 250,68" fill="#1e3a8a" fill-opacity="0.35" stroke="#60a5fa" stroke-width="1.2"/>
+          <polygon points="210,45 250,68 250,115 210,92" fill="#0f172a" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.2"/>
+          <polygon points="250,68 290,45 290,92 250,115" fill="#1d4ed8" fill-opacity="0.28" stroke="#60a5fa" stroke-width="1.2"/>
+        </g>
+        <g class="animate-float-cube" style="animation-delay: 0.8s">
+          <polygon points="255,130 285,113 315,130 285,147" fill="#1e3a8a" fill-opacity="0.3" stroke="#38bdf8" stroke-width="1"/>
+          <polygon points="255,130 285,147 285,180 255,163" fill="#0f172a" fill-opacity="0.5" stroke="#38bdf8" stroke-width="1"/>
+          <polygon points="285,147 315,130 315,163 285,180" fill="#1d4ed8" fill-opacity="0.25" stroke="#60a5fa" stroke-width="1"/>
+        </g>
+        <g class="animate-node-pulse" fill="#7dd3fc" style="animation-delay: 1s">
+          <circle cx="250" cy="68" r="2.2"/>
+          <circle cx="210" cy="92" r="2"/>
+          <circle cx="285" cy="180" r="2.2"/>
+        </g>
+      </svg>
+
+      <!-- Bottom-Left Isometric Cubes Cluster -->
+      <svg class="absolute bottom-10 left-0 w-[340px] h-[260px] opacity-80" viewBox="0 0 340 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1">
+          <path d="M0 160 L180 260 M0 110 L240 245 M40 260 L220 155 M100 260 L270 160"/>
+        </g>
+        <g class="animate-float-cube" style="animation-delay: 0.5s">
+          <polygon points="90,125 128,103 166,125 128,147" fill="#1e3a8a" fill-opacity="0.35" stroke="#60a5fa" stroke-width="1.2"/>
+          <polygon points="90,125 128,147 128,190 90,168" fill="#0f172a" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.2"/>
+          <polygon points="128,147 166,125 166,168 128,190" fill="#1d4ed8" fill-opacity="0.28" stroke="#60a5fa" stroke-width="1.2"/>
+        </g>
+        <g class="animate-node-pulse" fill="#7dd3fc" style="animation-delay: 1.4s">
+          <circle cx="90" cy="125" r="2.2"/>
+          <circle cx="166" cy="168" r="2"/>
+        </g>
+      </svg>
+
+      <!-- Bottom-Right Isometric Cubes Cluster -->
+      <svg class="absolute bottom-10 right-0 w-[360px] h-[260px] opacity-85" viewBox="0 0 360 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1">
+          <path d="M360 150 L160 260 M360 100 L100 250 M300 260 L120 155"/>
+        </g>
+        <g class="animate-float-cube-slow" style="animation-delay: 0.4s">
+          <polygon points="210,130 248,108 286,130 248,152" fill="#1e3a8a" fill-opacity="0.35" stroke="#60a5fa" stroke-width="1.2"/>
+          <polygon points="210,130 248,152 248,195 210,173" fill="#0f172a" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.2"/>
+          <polygon points="248,152 286,130 286,173 248,195" fill="#1d4ed8" fill-opacity="0.28" stroke="#60a5fa" stroke-width="1.2"/>
+        </g>
+        <g class="animate-float-cube" style="animation-delay: 1.1s">
+          <polygon points="275,180 315,157 355,180 315,203" fill="#1e3a8a" fill-opacity="0.38" stroke="#60a5fa" stroke-width="1.2"/>
+          <polygon points="275,180 315,203 315,248 275,225" fill="#0f172a" fill-opacity="0.55" stroke="#38bdf8" stroke-width="1.2"/>
+          <polygon points="315,203 355,180 355,225 315,248" fill="#1d4ed8" fill-opacity="0.3" stroke="#60a5fa" stroke-width="1.2"/>
+        </g>
+        <g class="animate-node-pulse" fill="#7dd3fc">
+          <circle cx="248" cy="152" r="2.2"/>
+          <circle cx="315" cy="203" r="2.2"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Base Rooms OS–Style Backdrop Content -->
+    <div class="relative z-10 max-w-5xl mx-auto px-4 sm:px-8 pt-6 pb-24 sm:pl-28">
+      <!-- Top Hero Banner -->
+      <section class="glass-card rounded-2xl p-6 sm:p-8 mb-5 shadow-2xl">
+        <div class="flex flex-wrap items-center gap-2 text-[11px] mono text-blue-300 mb-3">
+          <span class="px-2.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-400/30">BASEDESK OS · Live on Base 8453</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300">Your wallet is the login</span>
+        </div>
+        <h1 class="text-3xl sm:text-5xl font-bold tracking-tight text-white mb-3">
+          Your desktop <span class="text-blue-400">on Base.</span>
+        </h1>
+        <p class="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed mb-5">
+          BaseDesk is a computer in your browser for everything onchain. Trade any Base token, check token safety, track live markets, and launch apps from windows on one desktop. No subscription and no sign-up — nothing moves funds unless your wallet asks you first.
+        </p>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button onclick="openWindow('wallet')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold transition shadow-lg">
+            Open your Wallet
+          </button>
+          <button onclick="openWindow('swap')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-medium border border-slate-700 transition">
+            Trade on Base
+          </button>
+          <button onclick="openWindow('buddies')" class="px-4 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-blue-300 text-xs sm:text-sm font-medium border border-blue-500/30 transition">
+            Meet the Buddies
+          </button>
+        </div>
+      </section>
+
+      <!-- Quick Stats Row -->
+      <section class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+        <div class="glass-card rounded-xl p-3.5">
+          <div class="text-[11px] text-slate-400">Network</div>
+          <div class="text-sm sm:text-base font-bold text-white mono mt-0.5">BASE (8453)</div>
+        </div>
+        <div class="glass-card rounded-xl p-3.5">
+          <div class="text-[11px] text-slate-400">ETH Live Price</div>
+          <div id="heroEthPrice" class="text-sm sm:text-base font-bold text-emerald-400 mono mt-0.5">$--</div>
+        </div>
+        <div class="glass-card rounded-xl p-3.5">
+          <div class="text-[11px] text-slate-400">BTC Live Price</div>
+          <div id="heroBtcPrice" class="text-sm sm:text-base font-bold text-white mono mt-0.5">$--</div>
+        </div>
+        <div class="glass-card rounded-xl p-3.5">
+          <div class="text-[11px] text-slate-400">Custody</div>
+          <div class="text-sm sm:text-base font-bold text-blue-300 mono mt-0.5">None (Self)</div>
+        </div>
+      </section>
+
+      <!-- On the Desktop Directory -->
+      <section class="glass-card rounded-2xl p-5 sm:p-6 mb-5">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm sm:text-base font-bold text-white">On the desktop</h2>
+          <span class="text-[11px] text-slate-400">Click any category or press Ctrl+K</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div onclick="openWindow('wallet')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">👛 Money</div>
+            <div class="text-slate-400">Wallet · NFTs · Lend & Borrow · Request Payment · Multisend</div>
+          </div>
+          <div onclick="openWindow('swap')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">🔄 Trading</div>
+            <div class="text-slate-400">Trade · Market Live · Perps · Watchlist & Alerts</div>
+          </div>
+          <div onclick="openWindow('safety')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">🛡️ Safety</div>
+            <div class="text-slate-400">Check · Approvals & Revoke · Lookup · X Tools</div>
+          </div>
+          <div onclick="openWindow('buddies')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">🤖 Buddies</div>
+            <div class="text-slate-400">My Buddies · Buddiverse · Buddy Games</div>
+          </div>
+          <div onclick="openWindow('social')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">💬 Social</div>
+            <div class="text-slate-400">Messenger · Chat Rooms · Spaces · Community</div>
+          </div>
+          <div onclick="openWindow('games')" class="cursor-pointer p-3 rounded-xl bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 transition">
+            <div class="font-semibold text-white mb-1">🎮 Games & Utilities</div>
+            <div class="text-slate-400">Solitaire · Snake · 2048 · Terminal · About Base</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- The Plain Version / Disclosures -->
+      <section class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div class="glass-card rounded-xl p-4">
+          <div class="font-semibold text-white mb-1">Tools, not advice</div>
+          <p class="text-slate-400 leading-relaxed">Market and safety tools show public data and signals. A clean scan is not a guarantee — always do your own checks.</p>
+        </div>
+        <div class="glass-card rounded-xl p-4">
+          <div class="font-semibold text-white mb-1">No custody</div>
+          <p class="text-slate-400 leading-relaxed">BaseDesk never holds funds or keys. Every swap, send, and revoke is signed directly inside your own wallet.</p>
+        </div>
+        <div class="glass-card rounded-xl p-4">
+          <div class="font-semibold text-white mb-1">Base Mainnet RPC</div>
+          <p class="text-slate-400 leading-relaxed mono text-[11px]">Chain ID: 8453<br/>RPC: https://mainnet.base.org<br/>Explorer: basescan.org</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Desktop Icons (Floating Left Rail on Desktop) -->
+    <div class="hidden sm:flex fixed top-4 left-3 flex-col gap-1.5 z-20">
+      <div class="desktop-icon" onclick="openWindow('wallet')">
+        <div class="text-3xl mb-1">👛</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Wallet</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('swap')">
+        <div class="text-3xl mb-1">🔄</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Trade</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('safety')">
+        <div class="text-3xl mb-1">🛡️</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Check</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('buddies')">
+        <div class="text-3xl mb-1">🤖</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Buddies</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('social')">
+        <div class="text-3xl mb-1">💬</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Social</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('games')">
+        <div class="text-3xl mb-1">🎮</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Games</div>
+      </div>
+      <div class="desktop-icon" onclick="openWindow('terminal')">
+        <div class="text-3xl mb-1">💻</div>
+        <div class="text-[11px] font-medium text-slate-100 drop-shadow">Terminal</div>
+      </div>
+    </div>
+
+    <!-- Floating Desktop Buddy (Bottom Right) -->
+    <div id="desktopBuddy" onclick="openWindow('buddies')" title="Click your Buddy"
+      class="fixed bottom-16 right-5 z-20 cursor-pointer flex items-end gap-2 group">
+      <div class="bg-slate-900/90 border border-blue-500/40 text-slate-200 text-[11px] px-3 py-1.5 rounded-xl rounded-br-none shadow-lg backdrop-blur-md">
+        <span class="text-blue-400 font-semibold">Buddy:</span> Welcome to BaseDesk!
+      </div>
+      <div class="w-12 h-12 rounded-2xl bg-slate-900/90 border-2 border-blue-400/60 flex items-center justify-center shadow-xl overflow-hidden group-hover:scale-105 transition">
+        <img src="1000114640.jpg" alt="BaseDesk Buddy" class="w-full h-full object-cover" />
+      </div>
+    </div>
+
+    <!-- Windows Container -->
+    <div id="windowsContainer"></div>
+  </main>
+
+  <!-- START MENU (Categorized like Base Rooms OS) -->
+  <div id="startMenu" class="hidden fixed bottom-14 left-3 w-[440px] max-w-[94vw] bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl z-[5000] overflow-hidden flex flex-col">
+    <div class="p-3 border-b border-slate-800">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <img src="1000114640.jpg" alt="BaseDesk Logo" class="w-6 h-6 rounded-md border border-blue-500/40 object-cover" />
+          <span class="text-xs font-bold text-blue-400 tracking-wider">BASEDESK OS</span>
+        </div>
+        <span class="text-[10px] text-slate-400 mono">Base Mainnet · 8453</span>
+      </div>
+      <input id="startSearch" type="text" placeholder="Search tools: perps, check, buddy, swap..." oninput="filterStartMenu(this.value)"
+        class="w-full bg-slate-800 text-sm text-white px-3 py-2 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 selectable" />
+    </div>
+    <div class="flex h-72">
+      <!-- Category Sidebar -->
+      <div id="startCategories" class="w-32 bg-slate-950/60 border-r border-slate-800 p-1.5 flex flex-col gap-1 overflow-y-auto text-xs"></div>
+      <!-- Apps List -->
+      <div id="startApps" class="flex-1 p-2 grid grid-cols-1 gap-1 overflow-y-auto content-start"></div>
+    </div>
+    <div class="p-2.5 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+      <span>Tip: Ctrl+K to search</span>
+      <button onclick="connectWallet()" id="startWalletBtn" class="text-blue-400 hover:text-blue-300 font-medium">Connect Wallet</button>
+    </div>
+  </div>
+
+  <!-- TASKBAR -->
+  <footer class="fixed bottom-0 left-0 right-0 h-12 bg-slate-950/90 backdrop-blur-xl border-t border-slate-800 flex items-center justify-between px-3 z-[4000]">
+    <div class="flex items-center gap-2 overflow-x-auto">
+      <button onclick="toggleStartMenu()" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition shrink-0">
+        <img src="1000114640.jpg" alt="BaseDesk Logo" class="w-5 h-5 rounded object-cover" />
+        <span>BaseDesk</span>
+      </button>
+      <div id="taskbarApps" class="flex items-center gap-1.5 ml-1"></div>
+    </div>
+
+    <div class="flex items-center gap-2.5 text-xs shrink-0">
+      <!-- Live ETH Price Ticker -->
+      <div class="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono">
+        <span class="text-slate-400">ETH</span>
+        <span id="tickerEth" class="text-white">$--</span>
+        <span id="tickerEthChg" class="text-slate-400">--%</span>
+      </div>
+      <div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>BASE 8453</span>
+      </div>
+      <button onclick="connectWallet()" id="taskbarWallet" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 mono transition">
+        Connect
+      </button>
+      <div id="clock" class="text-slate-300 mono min-w-[46px] text-right">--:--</div>
+    </div>
+  </footer>
+
+  <script>
+    // ====== CONFIG & STATE ======
+    const BASE_HEX = '0x2105';
+    const TOKENS = {
+      ETH:  { symbol: 'ETH',  address: '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE', decimals: 18 },
+      USDC: { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
+      WETH: { symbol: 'WETH', address: '0x4200000000000000000000000000000000000006', decimals: 18 }
+    };
+
+    let zIndexCounter = 100;
+    let openWindows = {};
+    let walletAddress = null;
+    let ethBalance = '0.0000';
+    let livePrices = {
+      eth: { usd: 2850, change: 0 },
+      btc: { usd: 68000, change: 0 },
+      updatedAt: null
+    };
+    let quoteDebounce = null;
+    let toastTimer = null;
+
+    const CATEGORIES = ['All', 'Money', 'Trading', 'Safety', 'Buddies', 'Social', 'Games', 'Utilities'];
+    let activeCategory = 'All';
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
+    }
+
+    const APPS = [
+      { id: 'wallet', title: 'Wallet', icon: '👛', w: 380, h: 320, cat: 'Money' },
+      { id: 'swap', title: 'Trade', icon: '🔄', w: 400, h: 430, cat: 'Trading' },
+      { id: 'token', title: 'Market Live', icon: '🪙', w: 430, h: 360, cat: 'Trading' },
+      { id: 'safety', title: 'Check', icon: '🛡️', w: 400, h: 320, cat: 'Safety' },
+      { id: 'buddies', title: 'My Buddies', icon: '🤖', w: 390, h: 340, cat: 'Buddies' },
+      { id: 'social', title: 'Messenger', icon: '💬', w: 400, h: 340, cat: 'Social' },
+      { id: 'games', title: 'Games', icon: '🎮', w: 380, h: 300, cat: 'Games' },
+      { id: 'terminal', title: 'Terminal', icon: '💻', w: 540, h: 340, cat: 'Utilities' },
+      { id: 'settings', title: 'Settings', icon: '⚙️', w: 400, h: 360, cat: 'Utilities' },
+      { id: 'about', title: 'About BaseDesk', icon: 'ℹ️', w: 420, h: 310, cat: 'Utilities' }
+    ];
+
+    const BASE_THEMES = [
+      { id: 'dark',     name: 'Base Dark',     desc: 'Default dark theme with Base blue accents.' },
+      { id: 'midnight', name: 'Base Midnight', desc: 'Deep navy blue vibe inspired by Base #0052FF.' },
+      { id: 'light',    name: 'Base Light',    desc: 'Clean light interface inspired by Base docs.' },
+      { id: 'retro',    name: 'Base Retro',    desc: 'Monospace terminal style with a blue grid.' }
+    ];
+    let currentTheme = localStorage.getItem('basedesk_theme') || 'dark';
+    document.body.setAttribute('data-theme', currentTheme);
+
+    function applyTheme(themeId) {
+      currentTheme = themeId;
+      document.body.setAttribute('data-theme', themeId);
+      localStorage.setItem('basedesk_theme', themeId);
+      const t = BASE_THEMES.find(x => x.id === themeId);
+      showToast('Theme switched to: ' + (t ? t.name : themeId));
+      if (openWindows['settings']) renderSettingsBody();
+    }
+
+    // ====== LIVE COINGECKO PRICES ======
+    async function fetchLivePrices() {
+      try {
+        const url = 'https://api.coingecko.com/api/v3/simple/price?ids=ethereum,bitcoin&vs_currencies=usd&include_24hr_change=true';
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('CoinGecko HTTP ' + res.status);
+        const data = await res.json();
+        livePrices.eth = { usd: data.ethereum.usd, change: data.ethereum.usd_24h_change || 0 };
+        livePrices.btc = { usd: data.bitcoin.usd, change: data.bitcoin.usd_24h_change || 0 };
+        livePrices.updatedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+        document.getElementById('tickerEth').textContent = '$' + livePrices.eth.usd.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        const heroEth = document.getElementById('heroEthPrice');
+        const heroBtc = document.getElementById('heroBtcPrice');
+        if (heroEth) heroEth.textContent = '$' + livePrices.eth.usd.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        if (heroBtc) heroBtc.textContent = '$' + livePrices.btc.usd.toLocaleString(undefined, { maximumFractionDigits: 2 });
+        const chgEl = document.getElementById('tickerEthChg');
+        const pos = livePrices.eth.change >= 0;
+        chgEl.textContent = (pos ? '+' : '') + livePrices.eth.change.toFixed(2) + '%';
+        chgEl.className = pos ? 'text-emerald-400' : 'text-rose-400';
+
+        if (openWindows['token']) renderTokenBody();
+        if (openWindows['swap']) updateSwapQuote();
+      } catch (err) {
+        console.warn('Failed to fetch CoinGecko prices:', err);
+      }
+    }
+    fetchLivePrices();
+    setInterval(fetchLivePrices, 60000);
+
+    // ====== BOOT SEQUENCE ======
+    const bootLines = [
+      'BASEDESK OS · BIOS OK',
+      'CHECKING BASE MAINNET (CHAIN ID 8453)... OK',
+      'CONNECTING COINGECKO LIVE FEED... OK',
+      'MOUNTING /api/quote SWAP PROXY... OK',
+      'STARTING BASEDESK WINDOW MANAGER... OK'
+    ];
+    let bootDone = false;
+    let bootIdx = 0;
+    const bootEl = document.getElementById('bootLogs');
+
+    const bootTimer = setInterval(() => {
+      if (bootIdx < bootLines.length) {
+        const div = document.createElement('div');
+        div.textContent = '> ' + bootLines[bootIdx++];
+        bootEl.appendChild(div);
+      } else {
+        setTimeout(skipBoot, 350);
+        clearInterval(bootTimer);
+      }
+    }, 240);
+
+    function skipBoot() {
+      if (bootDone) return;
+      bootDone = true;
+      clearInterval(bootTimer);
+      document.getElementById('bootScreen').style.display = 'none';
+      openWindow('token');
+    }
+    window.addEventListener('keydown', (e) => {
+      if (!bootDone) skipBoot();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        toggleStartMenu(true);
+      }
+    });
+
+    // ====== CLOCK ======
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('clock').textContent =
+        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // ====== START MENU ======
+    function renderStartCategories() {
+      const catEl = document.getElementById('startCategories');
+      if (!catEl) return;
+      catEl.innerHTML = '';
+      CATEGORIES.forEach(cat => {
+        const btn = document.createElement('button');
+        const active = activeCategory === cat;
+        btn.className = `text-left px-2.5 py-1.5 rounded-lg transition font-medium ${active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`;
+        btn.textContent = cat;
+        btn.onclick = () => {
+          activeCategory = cat;
+          renderStartCategories();
+          renderStartApps(document.getElementById('startSearch').value);
+        };
+        catEl.appendChild(btn);
+      });
+    }
+
+    function renderStartApps(filter = '') {
+      const container = document.getElementById('startApps');
+      container.innerHTML = '';
+      APPS.filter(a => {
+        const matchCat = activeCategory === 'All' || a.cat === activeCategory;
+        const matchText = a.title.toLowerCase().includes(filter.toLowerCase()) || a.cat.toLowerCase().includes(filter.toLowerCase());
+        return matchCat && matchText;
+      }).forEach(app => {
+        const btn = document.createElement('button');
+        btn.className = 'flex items-center justify-between p-2 rounded-lg hover:bg-slate-800 text-left text-sm text-slate-100 transition';
+        btn.innerHTML = `<span class="flex items-center gap-2.5"><span>${app.icon}</span><span>${app.title}</span></span><span class="text-[10px] text-slate-500">${app.cat}</span>`;
+        btn.onclick = () => { openWindow(app.id); toggleStartMenu(false); };
+        container.appendChild(btn);
+      });
+    }
+    function filterStartMenu(val) { renderStartApps(val); }
+    function toggleStartMenu(forceState) {
+      const menu = document.getElementById('startMenu');
+      const show = typeof forceState === 'boolean' ? forceState : menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !show);
+      if (show) {
+        renderStartCategories();
+        renderStartApps();
+        setTimeout(() => document.getElementById('startSearch').focus(), 50);
+      }
+    }
+    document.getElementById('desktop').addEventListener('mousedown', () => toggleStartMenu(false));
+
+    // ====== WALLET (ETHERS v6) ======
+    async function connectWallet() {
+      if (!window.ethereum) {
+        showToast('MetaMask / browser wallet not detected in this preview environment.');
+        return;
+      }
+      try {
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        await provider.send('eth_requestAccounts', []);
+        const signer = await provider.getSigner();
+        walletAddress = await signer.getAddress();
+
+        try {
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: BASE_HEX }]
+          });
+        } catch (err) {
+          if (err.code === 4902) {
+            await window.ethereum.request({
+              method: 'wallet_addEthereumChain',
+              params: [{
+                chainId: BASE_HEX,
+                chainName: 'Base Mainnet',
+                nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+                rpcUrls: ['https://mainnet.base.org'],
+                blockExplorerUrls: ['https://basescan.org']
+              }]
+            });
+          }
+        }
+
+        const bal = await provider.getBalance(walletAddress);
+        ethBalance = parseFloat(ethers.formatEther(bal)).toFixed(4);
+        const short = walletAddress.slice(0, 6) + '...' + walletAddress.slice(-4);
+        document.getElementById('taskbarWallet').textContent = short;
+        document.getElementById('startWalletBtn').textContent = short;
+
+        if (openWindows['wallet']) renderWalletBody();
+        if (openWindows['swap']) renderSwapBody();
+        showToast('Wallet connected: ' + short);
+      } catch (e) {
+        console.error(e);
+        showToast('Wallet connection cancelled or failed.');
+      }
+    }
+
+    // ====== WINDOW MANAGER ======
+    function openWindow(appId) {
+      const app = APPS.find(a => a.id === appId);
+      if (!app) return;
+
+      if (openWindows[appId]) {
+        const win = openWindows[appId];
+        win.style.display = 'flex';
+        focusWindow(win);
+        return;
+      }
+
+      const win = document.createElement('div');
+      win.className = 'window active';
+      win.dataset.appId = appId;
+      const offset = Object.keys(openWindows).length * 24;
+      const isMobile = window.innerWidth < 640;
+      const w = isMobile ? Math.min(window.innerWidth - 24, app.w) : app.w;
+      const left = isMobile ? 12 : Math.min(110 + offset, Math.max(12, window.innerWidth - w - 16));
+      const top = isMobile ? 20 + (offset / 2) : 44 + offset;
+
+      win.style.width = w + 'px';
+      win.style.height = app.h + 'px';
+      win.style.left = left + 'px';
+      win.style.top = top + 'px';
+      win.style.zIndex = ++zIndexCounter;
+
+      win.innerHTML = `
+        <div class="title-bar" ondblclick="toggleMaximize('${appId}')">
+          <div class="flex items-center gap-2 text-xs font-semibold text-slate-200">
+            <span>${app.icon}</span><span>${app.title}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="minimizeWindow('${appId}')" class="w-5 h-5 rounded hover:bg-slate-700 text-xs text-slate-300">—</button>
+            <button onclick="toggleMaximize('${appId}')" class="w-5 h-5 rounded hover:bg-slate-700 text-xs text-slate-300">□</button>
+            <button onclick="closeWindow('${appId}')" class="w-5 h-5 rounded hover:bg-rose-600 text-xs text-slate-200">✕</button>
+          </div>
+        </div>
+        <div id="body-${appId}" class="flex-1 p-4 overflow-auto text-sm text-slate-200"></div>
+      `;
+
+      win.addEventListener('mousedown', () => focusWindow(win));
+      makeDraggable(win, win.querySelector('.title-bar'));
+
+      document.getElementById('windowsContainer').appendChild(win);
+      openWindows[appId] = win;
+      focusWindow(win);
+      renderAppContent(appId);
+      renderTaskbar();
+    }
+
+    function focusWindow(win) {
+      document.querySelectorAll('.window').forEach(w => w.classList.remove('active'));
+      win.classList.add('active');
+      win.style.zIndex = ++zIndexCounter;
+    }
+    function minimizeWindow(appId) { if (openWindows[appId]) openWindows[appId].style.display = 'none'; }
+    function toggleMaximize(appId) { if (openWindows[appId]) openWindows[appId].classList.toggle('maximized'); }
+    function closeWindow(appId) {
+      if (openWindows[appId]) {
+        openWindows[appId].remove();
+        delete openWindows[appId];
+        renderTaskbar();
+      }
+    }
+
+    function renderTaskbar() {
+      const bar = document.getElementById('taskbarApps');
+      bar.innerHTML = '';
+      Object.keys(openWindows).forEach(id => {
+        const app = APPS.find(a => a.id === id);
+        const btn = document.createElement('button');
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition shrink-0';
+        btn.innerHTML = `<span>${app.icon}</span><span class="hidden sm:inline">${app.title}</span>`;
+        btn.onclick = () => openWindow(id);
+        bar.appendChild(btn);
+      });
+    }
+
+    function makeDraggable(win, handle) {
+      let dragging = false, startX = 0, startY = 0, origX = 0, origY = 0;
+
+      const startDrag = (clientX, clientY, target) => {
+        if (target.tagName === 'BUTTON' || win.classList.contains('maximized')) return;
+        dragging = true;
+        startX = clientX;
+        startY = clientY;
+        origX = win.offsetLeft;
+        origY = win.offsetTop;
+        focusWindow(win);
+      };
+      const moveDrag = (clientX, clientY) => {
+        if (!dragging) return;
+        win.style.left = Math.max(0, origX + (clientX - startX)) + 'px';
+        win.style.top = Math.max(0, origY + (clientY - startY)) + 'px';
+      };
+
+      handle.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, e.target));
+      window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+      window.addEventListener('mouseup', () => dragging = false);
+
+      handle.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) startDrag(e.touches[0].clientX, e.touches[0].clientY, e.target);
+      }, { passive: true });
+      window.addEventListener('touchmove', (e) => {
+        if (dragging && e.touches.length === 1) moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchend', () => dragging = false);
+    }
+
+    // ====== APP CONTENTS ======
+    function renderAppContent(appId) {
+      if (appId === 'wallet') renderWalletBody();
+      if (appId === 'swap') renderSwapBody();
+      if (appId === 'terminal') renderTerminalBody();
+      if (appId === 'token') renderTokenBody();
+      if (appId === 'safety') renderSafetyBody();
+      if (appId === 'buddies') renderBuddiesBody();
+      if (appId === 'social') renderSocialBody();
+      if (appId === 'games') renderGamesBody();
+      if (appId === 'settings') renderSettingsBody();
+      if (appId === 'about') renderAboutBody();
+    }
+
+    function renderWalletBody() {
+      const el = document.getElementById('body-wallet');
+      if (!el) return;
+      el.innerHTML = walletAddress ? `
+        <div class="space-y-4">
+          <div class="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700">
+            <div class="text-xs text-slate-400">Connected Address</div>
+            <div class="mono text-xs mt-1 break-all selectable">${walletAddress}</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-blue-600/15 border border-blue-500/30">
+            <div class="text-xs text-blue-300">Base Mainnet Balance</div>
+            <div class="text-2xl font-bold mt-1 mono">${ethBalance} ETH</div>
+            <div class="text-xs text-slate-400 mt-1">≈ $${(parseFloat(ethBalance) * livePrices.eth.usd).toFixed(2)} USD</div>
+          </div>
+          <a href="https://basescan.org/address/${walletAddress}" target="_blank"
+            class="block text-center w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium transition">
+            View on Basescan ↗
+          </a>
+        </div>
+      ` : `
+        <div class="h-full flex flex-col items-center justify-center text-center gap-3">
+          <div class="text-4xl">👛</div>
+          <div class="text-slate-300 text-sm">Connect your wallet to view your Base Mainnet balance.</div>
+          <button onclick="connectWallet()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition">
+            Connect Wallet
+          </button>
+        </div>
+      `;
+    }
+
+    function renderSafetyBody() {
+      const el = document.getElementById('body-safety');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="space-y-3 text-xs">
+          <div>
+            <div class="text-sm font-bold text-white">Safety & Token Check</div>
+            <div class="text-[11px] text-slate-400">Enter a token contract or wallet address on Base.</div>
+          </div>
+          <div class="flex gap-2">
+            <input id="safetyInput" type="text" placeholder="0x..."
+              class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:ring-1 focus:ring-blue-500 mono selectable" />
+            <button onclick="runSafetyCheck()" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">
+              Check
+            </button>
+          </div>
+          <div id="safetyResult" class="p-3 rounded-xl bg-slate-800/70 border border-slate-700 text-slate-300">
+            Waiting for contract address... (Demo UI: always verify on Basescan).
+          </div>
+        </div>
+      `;
+    }
+
+    function runSafetyCheck() {
+      const val = (document.getElementById('safetyInput')?.value || '').trim();
+      const res = document.getElementById('safetyResult');
+      if (!res) return;
+      if (!val.startsWith('0x') || val.length < 10) {
+        res.innerHTML = '<span class="text-rose-400">Invalid address format. Must start with 0x...</span>';
+        return;
+      }
+      res.innerHTML = `
+        <div class="space-y-1.5">
+          <div class="text-emerald-400 font-semibold">Valid address format (Base 8453)</div>
+          <div class="mono text-[11px] break-all selectable">${val}</div>
+          <a href="https://basescan.org/address/${val}" target="_blank" class="inline-block text-blue-400 hover:underline mt-1">
+            Inspect directly on Basescan ↗
+          </a>
+        </div>
+      `;
+    }
+
+    function renderSettingsBody() {
+      const el = document.getElementById('body-settings');
+      if (!el) return;
+      const cards = BASE_THEMES.map(t => {
+        const active = currentTheme === t.id;
+        return `
+          <button onclick="applyTheme('${t.id}')"
+            class="w-full text-left p-3 rounded-xl border transition flex items-center justify-between ${active ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:bg-slate-800'}">
+            <div>
+              <div class="font-semibold text-xs">${t.name}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${t.desc}</div>
+            </div>
+            <span class="text-[10px] mono px-2 py-0.5 rounded ${active ? 'bg-blue-600 text-white' : 'bg-slate-900 text-slate-400'}">
+              ${active ? 'ACTIVE' : 'SELECT'}
+            </span>
+          </button>
+        `;
+      }).join('');
+
+      el.innerHTML = `
+        <div class="space-y-3">
+          <div>
+            <div class="text-sm font-bold text-white">BaseDesk Themes</div>
+            <div class="text-[11px] text-slate-400">Choose a Base-themed appearance (saved automatically).</div>
+          </div>
+          <div class="space-y-2">${cards}</div>
+        </div>
+      `;
+    }
+
+    function renderBuddiesBody() {
+      const el = document.getElementById('body-buddies');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="h-full flex flex-col items-center justify-center text-center gap-3">
+          <div class="w-16 h-16 rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-4xl">🤖</div>
+          <div class="font-bold text-white">BaseDesk Buddy · LV1</div>
+          <p class="text-xs text-slate-400 max-w-xs">Your onchain desktop assistant. Ask for prices, check gas, or open tools directly from here.</p>
+          <div class="flex gap-2">
+            <button onclick="openWindow('swap')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium">Open Trade</button>
+            <button onclick="openWindow('terminal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Terminal</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSocialBody() {
+      const el = document.getElementById('body-social');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="space-y-2.5 text-xs">
+          <div class="font-semibold text-slate-200">BaseDesk Messenger & Rooms</div>
+          <div class="p-3 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300">
+            <div class="text-blue-400 font-semibold mb-1"># general-base</div>
+            <div>Welcome to BaseDesk! Connect your wallet to start chatting.</div>
+          </div>
+          <button onclick="showToast('Connect a WebSocket/server backend for real-time chat.')"
+            class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium transition">
+            Join Chat Room
+          </button>
+        </div>
+      `;
+    }
+
+    function renderGamesBody() {
+      const el = document.getElementById('body-games');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="space-y-3 text-xs">
+          <div class="text-slate-400">Pick a game to play right inside BaseDesk:</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="startSnakeGame()" class="p-3 rounded-xl bg-slate-800/80 hover:bg-blue-600/20 hover:border-blue-500/50 border border-slate-700 text-center transition">
+              <div class="text-2xl">🐍</div>
+              <div class="mt-1 font-semibold text-white">Snake</div>
+              <div class="text-[10px] text-emerald-400">Playable</div>
+            </button>
+            <button onclick="start2048Game()" class="p-3 rounded-xl bg-slate-800/80 hover:bg-blue-600/20 hover:border-blue-500/50 border border-slate-700 text-center transition">
+              <div class="text-2xl">🔢</div>
+              <div class="mt-1 font-semibold text-white">2048</div>
+              <div class="text-[10px] text-emerald-400">Playable</div>
+            </button>
+            <button onclick="startMinesweeperGame()" class="p-3 rounded-xl bg-slate-800/80 hover:bg-blue-600/20 hover:border-blue-500/50 border border-slate-700 text-center transition">
+              <div class="text-2xl">💣</div>
+              <div class="mt-1 font-semibold text-white">Minesweeper</div>
+              <div class="text-[10px] text-emerald-400">Playable</div>
+            </button>
+            <button onclick="showToast('Solitaire is coming soon!')" class="p-3 rounded-xl bg-slate-800/50 border border-slate-800 text-center opacity-70">
+              <div class="text-2xl">🃏</div>
+              <div class="mt-1 font-semibold text-slate-300">Solitaire</div>
+              <div class="text-[10px] text-slate-500">Soon</div>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ====== PLAYABLE SNAKE GAME ======
+    let snakeLoop = null;
+    let snakeDir = { x: 1, y: 0 };
+    function startSnakeGame() {
+      const el = document.getElementById('body-games');
+      if (!el) return;
+      clearInterval(snakeLoop);
+
+      el.innerHTML = `
+        <div class="flex flex-col items-center gap-2 text-xs h-full">
+          <div class="w-full flex items-center justify-between">
+            <button onclick="clearInterval(snakeLoop); renderGamesBody();" class="text-blue-400 hover:underline">← Back</button>
+            <span class="font-bold mono text-emerald-400">Score: <span id="snakeScore">0</span></span>
+            <button onclick="startSnakeGame()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Restart</button>
+          </div>
+          <canvas id="snakeCanvas" width="240" height="160" class="rounded-lg border border-slate-700 bg-black"></canvas>
+          <div class="grid grid-cols-3 gap-1 w-32">
+            <div></div>
+            <button onclick="setSnakeDir(0,-1)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700">▲</button>
+            <div></div>
+            <button onclick="setSnakeDir(-1,0)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700">◀</button>
+            <button onclick="setSnakeDir(0,1)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700">▼</button>
+            <button onclick="setSnakeDir(1,0)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700">▶</button>
+          </div>
+        </div>
+      `;
+
+      const canvas = document.getElementById('snakeCanvas');
+      const ctx = canvas.getContext('2d');
+      const size = 10;
+      const cols = canvas.width / size;
+      const rows = canvas.height / size;
+      let snake = [{ x: 10, y: 8 }, { x: 9, y: 8 }, { x: 8, y: 8 }];
+      snakeDir = { x: 1, y: 0 };
+      let food = { x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * rows) };
+      let score = 0;
+
+      const keyHandler = (e) => {
+        if (!document.getElementById('snakeCanvas')) {
+          window.removeEventListener('keydown', keyHandler);
+          return;
+        }
+        if (e.key === 'ArrowUp') setSnakeDir(0, -1);
+        if (e.key === 'ArrowDown') setSnakeDir(0, 1);
+        if (e.key === 'ArrowLeft') setSnakeDir(-1, 0);
+        if (e.key === 'ArrowRight') setSnakeDir(1, 0);
+      };
+      window.addEventListener('keydown', keyHandler);
+
+      snakeLoop = setInterval(() => {
+        if (!document.getElementById('snakeCanvas')) { clearInterval(snakeLoop); return; }
+        const head = { x: snake[0].x + snakeDir.x, y: snake[0].y + snakeDir.y };
+        if (head.x < 0 || head.y < 0 || head.x >= cols || head.y >= rows || snake.some(s => s.x === head.x && s.y === head.y)) {
+          clearInterval(snakeLoop);
+          showToast('Game Over! Score: ' + score);
+          return;
+        }
+        snake.unshift(head);
+        if (head.x === food.x && head.y === food.y) {
+          score += 10;
+          const sEl = document.getElementById('snakeScore');
+          if (sEl) sEl.textContent = score;
+          food = { x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * rows) };
+        } else {
+          snake.pop();
+        }
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#38bdf8';
+        snake.forEach((s, i) => {
+          ctx.fillStyle = i === 0 ? '#60a5fa' : '#2563eb';
+          ctx.fillRect(s.x * size, s.y * size, size - 1, size - 1);
+        });
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(food.x * size, food.y * size, size - 1, size - 1);
+      }, 130);
+    }
+    function setSnakeDir(x, y) {
+      if (snakeDir.x + x === 0 && snakeDir.y + y === 0) return;
+      snakeDir = { x, y };
+    }
+
+    // ====== PLAYABLE 2048 GAME (Mini 4x4) ======
+    let grid2048 = [];
+    function start2048Game() {
+      grid2048 = Array(4).fill(null).map(() => Array(4).fill(0));
+      add2048Tile(); add2048Tile();
+      render2048();
+    }
+    function add2048Tile() {
+      const empty = [];
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (grid2048[r][c] === 0) empty.push([r, c]);
+      if (empty.length) {
+        const [r, c] = empty[Math.floor(Math.random() * empty.length)];
+        grid2048[r][c] = Math.random() < 0.9 ? 2 : 4;
+      }
+    }
+    function slideRow(row) {
+      let arr = row.filter(v => v);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i] === arr[i + 1]) { arr[i] *= 2; arr[i + 1] = 0; }
+      }
+      arr = arr.filter(v => v);
+      while (arr.length < 4) arr.push(0);
+      return arr;
+    }
+    function move2048(dir) {
+      const prev = JSON.stringify(grid2048);
+      if (dir === 'left') grid2048 = grid2048.map(r => slideRow(r));
+      if (dir === 'right') grid2048 = grid2048.map(r => slideRow([...r].reverse()).reverse());
+      if (dir === 'up' || dir === 'down') {
+        for (let c = 0; c < 4; c++) {
+          let col = [grid2048[0][c], grid2048[1][c], grid2048[2][c], grid2048[3][c]];
+          col = dir === 'up' ? slideRow(col) : slideRow(col.reverse()).reverse();
+          for (let r = 0; r < 4; r++) grid2048[r][c] = col[r];
+        }
+      }
+      if (prev !== JSON.stringify(grid2048)) { add2048Tile(); render2048(); }
+    }
+    function render2048() {
+      const el = document.getElementById('body-games');
+      if (!el) return;
+      const cells = grid2048.flat().map(v => {
+        const bg = v === 0 ? 'bg-slate-800/70' : v <= 4 ? 'bg-blue-900/80' : v <= 16 ? 'bg-blue-700' : 'bg-blue-500';
+        return `<div class="h-10 rounded-lg ${bg} flex items-center justify-center font-bold mono text-sm text-white">${v || ''}</div>`;
+      }).join('');
+      el.innerHTML = `
+        <div class="flex flex-col items-center gap-2 text-xs">
+          <div class="w-full flex items-center justify-between">
+            <button onclick="renderGamesBody()" class="text-blue-400 hover:underline">← Back</button>
+            <span class="font-bold text-white">2048</span>
+            <button onclick="start2048Game()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Restart</button>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 w-full max-w-[220px]">${cells}</div>
+          <div class="flex gap-1.5">
+            <button onclick="move2048('left')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">◀</button>
+            <button onclick="move2048('up')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">▲</button>
+            <button onclick="move2048('down')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">▼</button>
+            <button onclick="move2048('right')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">▶</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ====== PLAYABLE MINESWEEPER (Mini 5x5) ======
+    let minesBoard = [];
+    let minesOver = false;
+    function startMinesweeperGame() {
+      minesOver = false;
+      minesBoard = Array(25).fill(0).map((_, i) => ({ bomb: false, open: false }));
+      let placed = 0;
+      while (placed < 5) {
+        const idx = Math.floor(Math.random() * 25);
+        if (!minesBoard[idx].bomb) { minesBoard[idx].bomb = true; placed++; }
+      }
+      renderMinesweeper();
+    }
+    function clickMineCell(idx) {
+      if (minesOver || minesBoard[idx].open) return;
+      minesBoard[idx].open = true;
+      if (minesBoard[idx].bomb) {
+        minesOver = true;
+        minesBoard.forEach(c => { if (c.bomb) c.open = true; });
+        showToast('Boom! You hit a mine.');
+      } else if (minesBoard.filter(c => !c.bomb && !c.open).length === 0) {
+        minesOver = true;
+        showToast('Congratulations! You won Minesweeper.');
+      }
+      renderMinesweeper();
+    }
+    function renderMinesweeper() {
+      const el = document.getElementById('body-games');
+      if (!el) return;
+      const countAdj = (i) => {
+        const r = Math.floor(i / 5), c = i % 5;
+        let n = 0;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < 5 && nc >= 0 && nc < 5 && minesBoard[nr * 5 + nc].bomb) n++;
+        }
+        return n;
+      };
+      const cells = minesBoard.map((cell, i) => {
+        if (!cell.open) {
+          return `<button onclick="clickMineCell(${i})" class="h-9 rounded bg-slate-700 hover:bg-slate-600 font-bold"></button>`;
+        }
+        if (cell.bomb) {
+          return `<div class="h-9 rounded bg-rose-600/80 flex items-center justify-center">💣</div>`;
+        }
+        const adj = countAdj(i);
+        return `<div class="h-9 rounded bg-slate-900/90 border border-slate-800 flex items-center justify-center font-bold mono ${adj ? 'text-blue-400' : ''}">${adj || ''}</div>`;
+      }).join('');
+      el.innerHTML = `
+        <div class="flex flex-col items-center gap-2 text-xs">
+          <div class="w-full flex items-center justify-between">
+            <button onclick="renderGamesBody()" class="text-blue-400 hover:underline">← Back</button>
+            <span class="font-bold text-white">Minesweeper (5x5)</span>
+            <button onclick="startMinesweeperGame()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Restart</button>
+          </div>
+          <div class="grid grid-cols-5 gap-1 w-full max-w-[210px]">${cells}</div>
+        </div>
+      `;
+    }
+
+    function renderSwapBody() {
+      const el = document.getElementById('body-swap');
+      if (!el) return;
+      el.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+            <div class="flex justify-between text-xs text-slate-400 mb-1.5">
+              <span>Sell</span><span>Base Mainnet</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="swapIn" type="number" step="any" placeholder="0.0" value="0.1"
+                oninput="updateSwapQuote()"
+                class="w-full bg-transparent text-xl font-semibold outline-none mono selectable" />
+              <span class="px-2.5 py-1 rounded-lg bg-slate-700 text-xs font-semibold">ETH</span>
+            </div>
+          </div>
+          <div class="text-center text-slate-400 text-xs">↓</div>
+          <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700">
+            <div class="flex justify-between text-xs text-slate-400 mb-1.5">
+              <span>Buy (Quote)</span><span>Slippage 0.5%</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="swapOut" type="text" readonly value="..."
+                class="w-full bg-transparent text-xl font-semibold outline-none mono text-emerald-400" />
+              <span class="px-2.5 py-1 rounded-lg bg-slate-700 text-xs font-semibold">USDC</span>
+            </div>
+          </div>
+          <div class="text-xs text-slate-400 flex justify-between px-1">
+            <span>Route</span><span id="swapRoute" class="mono text-slate-300">Checking /api/quote...</span>
+          </div>
+          <button onclick="executeSwap()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">
+            ${walletAddress ? 'Swap via BaseDesk' : 'Connect Wallet to Swap'}
+          </button>
+          <div id="swapMsg" class="text-[11px] text-center text-slate-400"></div>
+        </div>
+      `;
+      updateSwapQuote();
+    }
+
+    function updateSwapQuote() {
+      clearTimeout(quoteDebounce);
+      const val = parseFloat(document.getElementById('swapIn')?.value || '0');
+      const outEl = document.getElementById('swapOut');
+      const routeEl = document.getElementById('swapRoute');
+      if (!outEl || !routeEl) return;
+      if (!val || val <= 0) { outEl.value = '0.00'; routeEl.textContent = '-'; return; }
+
+      quoteDebounce = setTimeout(async () => {
+        try {
+          const amountWei = ethers.parseUnits(val.toString(), 18).toString();
+          const params = new URLSearchParams({
+            sellToken: TOKENS.ETH.address,
+            buyToken: TOKENS.USDC.address,
+            sellAmount: amountWei,
+            chainId: '8453'
+          });
+          const res = await fetch('/api/quote?' + params.toString());
+          if (!res.ok) throw new Error('Proxy offline');
+          const data = await res.json();
+          if (data.buyAmount) {
+            outEl.value = parseFloat(ethers.formatUnits(data.buyAmount, 6)).toFixed(2);
+            routeEl.textContent = data.source || 'Vercel /api/quote';
+            return;
+          }
+          throw new Error('Invalid quote');
+        } catch {
+          outEl.value = (val * livePrices.eth.usd).toFixed(2);
+          routeEl.textContent = 'CoinGecko Est. (Deploy /api/quote)';
+        }
+      }, 300);
+    }
+
+    async function executeSwap() {
+      if (!walletAddress) return connectWallet();
+      const msg = document.getElementById('swapMsg');
+      msg.textContent = 'Preparing transaction from /api/quote...';
+      try {
+        const val = parseFloat(document.getElementById('swapIn').value || '0');
+        const amountWei = ethers.parseUnits(val.toString(), 18).toString();
+        const res = await fetch(`/api/quote?sellToken=${TOKENS.ETH.address}&buyToken=${TOKENS.USDC.address}&sellAmount=${amountWei}&taker=${walletAddress}&chainId=8453`);
+        if (!res.ok) throw new Error('Endpoint /api/quote is not active');
+        const data = await res.json();
+        if (data.tx) {
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const signer = await provider.getSigner();
+          const tx = await signer.sendTransaction(data.tx);
+          msg.textContent = 'TX sent: ' + tx.hash.slice(0, 14) + '...';
+        } else {
+          msg.textContent = 'Quote received. Add your API key in Vercel env to execute.';
+        }
+      } catch (e) {
+        msg.textContent = 'Deploy api/quote.js on Vercel for onchain swaps.';
+      }
+    }
+
+    function renderTerminalBody() {
+      const el = document.getElementById('body-terminal');
+      el.className = 'flex-1 p-3 bg-black/90 text-emerald-400 mono text-xs flex flex-col overflow-hidden';
+      el.innerHTML = `
+        <div id="termOutput" class="flex-1 overflow-y-auto space-y-1 selectable mb-2">
+          <div>Welcome to BaseDesk Terminal. Type <span class="text-white">help</span> for commands.</div>
+        </div>
+        <div class="flex items-center gap-2 border-t border-slate-800 pt-2">
+          <span class="text-blue-400">basedesk@os:~$</span>
+          <input id="termInput" type="text" autocomplete="off"
+            class="flex-1 bg-transparent outline-none text-white selectable"
+            onkeydown="handleTerminal(event)" />
+        </div>
+      `;
+    }
+    function handleTerminal(e) {
+      if (e.key !== 'Enter') return;
+      const input = e.target;
+      const cmd = input.value.trim().toLowerCase();
+      const out = document.getElementById('termOutput');
+      if (!cmd) return;
+
+      const line = document.createElement('div');
+      line.innerHTML = `<span class="text-blue-400">basedesk@os:~$</span> ${cmd}`;
+      out.appendChild(line);
+
+      const res = document.createElement('div');
+      res.className = 'text-slate-300';
+      if (cmd === 'help') res.textContent = 'Commands: help, network, gas, price, open swap, open wallet, clear';
+      else if (cmd === 'network') res.textContent = 'Network: Base Mainnet | Chain ID: 8453 | RPC: https://mainnet.base.org';
+      else if (cmd === 'gas') res.textContent = 'Estimated Base L2 Gas: ~0.005 Gwei (fraction of a cent)';
+      else if (cmd === 'price') res.textContent = `LIVE ETH: $${livePrices.eth.usd.toLocaleString()} | BTC: $${livePrices.btc.usd.toLocaleString()}`;
+      else if (cmd === 'open swap') { openWindow('swap'); res.textContent = 'Opening Swap...'; }
+      else if (cmd === 'open wallet') { openWindow('wallet'); res.textContent = 'Opening Wallet...'; }
+      else if (cmd === 'clear') { out.innerHTML = ''; input.value = ''; return; }
+      else res.textContent = `Unknown command: ${cmd}`;
+
+      out.appendChild(res);
+      out.scrollTop = out.scrollHeight;
+      input.value = '';
+    }
+
+    function renderTokenBody() {
+      const el = document.getElementById('body-token');
+      if (!el) return;
+      const ethPos = livePrices.eth.change >= 0;
+      const btcPos = livePrices.btc.change >= 0;
+      el.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-400">CoinGecko Live Feed</div>
+              <div class="text-lg font-bold">Market Overview</div>
+            </div>
+            <span class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-400 text-xs mono">BASE 8453</span>
+          </div>
+          <div class="grid grid-cols-1 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-sm text-white">ETH / USD</div>
+                <div class="text-slate-400">Ethereum</div>
+              </div>
+              <div class="text-right mono">
+                <div class="font-bold text-base text-white">$${livePrices.eth.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
+                <div class="${ethPos ? 'text-emerald-400' : 'text-rose-400'}">${ethPos ? '+' : ''}${livePrices.eth.change.toFixed(2)}% (24h)</div>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between">
+              <div>
+                <div class="font-bold text-sm text-white">BTC / USD</div>
+                <div class="text-slate-400">Bitcoin</div>
+              </div>
+              <div class="text-right mono">
+                <div class="font-bold text-base text-white">$${livePrices.btc.usd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
+                <div class="${btcPos ? 'text-emerald-400' : 'text-rose-400'}">${btcPos ? '+' : ''}${livePrices.btc.change.toFixed(2)}% (24h)</div>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+            <span>Updated: ${livePrices.updatedAt || 'Fetching...'}</span>
+            <button onclick="fetchLivePrices()" class="text-blue-400 hover:underline">Refresh ↻</button>
+          </div>
+          <button onclick="openWindow('swap')" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition">
+            Open Swap
+          </button>
+        </div>
+      `;
+    }
+
+    function renderAboutBody() {
+      const el = document.getElementById('body-about');
+      el.innerHTML = `
+        <div class="space-y-3 text-xs text-slate-300 leading-relaxed">
+          <div class="flex items-center gap-2.5">
+            <img src="1000114640.jpg" alt="BaseDesk Logo" class="w-9 h-9 rounded-xl border border-blue-500/40 object-cover" />
+            <div class="text-base font-bold text-white">BaseDesk v1.1</div>
+          </div>
+          <p>Onchain desktop workspace on Base Mainnet with live CoinGecko prices and Vercel swap proxy support.</p>
+          <div class="p-3 rounded-lg bg-slate-800/80 border border-slate-700 space-y-1 mono">
+            <div>Network: Base Mainnet</div>
+            <div>Chain ID: 8453</div>
+            <div>RPC: https://mainnet.base.org</div>
+          </div>
+          <a href="https://basescan.org" target="_blank" class="inline-block text-blue-400 hover:underline">
+            Open Basescan ↗
+          </a>
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>
